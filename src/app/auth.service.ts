@@ -6,9 +6,9 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../environments/environment';
 import { AuthUser, LoginRequest, LoginResponse } from './repair.model';
 
-const TOKEN_KEY = 'pmv_e1_token';
+const TOKEN_KEY = 'reparaya_token';
 
-/** Maneja la sesión de demostración (token firmado del backend) en localStorage. */
+/** Maneja la sesión (token firmado del backend) en localStorage. */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);

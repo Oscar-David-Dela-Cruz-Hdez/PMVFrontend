@@ -12,7 +12,7 @@ import {
 } from './repair.model';
 
 /**
- * Centraliza todas las llamadas HTTP al backend de ReparaYa (PMV).
+ * Centraliza todas las llamadas HTTP al backend de ReparaYa.
  * El backend vive en environment.apiUrl (p. ej. http://localhost:4000/api).
  */
 @Injectable({ providedIn: 'root' })

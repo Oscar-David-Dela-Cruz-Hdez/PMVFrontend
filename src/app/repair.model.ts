@@ -27,7 +27,7 @@ export const STATUS_LABELS: Record<RepairStatus, string> = {
   waiting_authorization: 'Esperando autorización',
   in_repair: 'En reparación',
   waiting_part: 'Esperando refacción',
-  ready_for_pickup: 'Listo para recoger',
+  ready_for_pickup: 'Listo para entrega',
   delivered: 'Entregado',
   cancelled: 'Cancelado',
 };
@@ -39,7 +39,7 @@ export const AUTH_LABELS: Record<AuthorizationStatus, string> = {
   not_applicable: 'No aplica',
 };
 
-// ---------- Autenticación de demostración ----------
+// ---------- Autenticación ----------
 
 export interface AuthUser {
   id: string;
@@ -49,136 +49,13 @@ export interface AuthUser {
 }
 
 export interface LoginRequest {
-  workshopCode?: string;
-  username?: string;
+  workshopCode: string;
   password: string;
 }
 
 export interface LoginResponse {
   token: string;
   user: AuthUser;
-}
-
-// ---------- Experimento E1 ----------
-
-export type AssistanceLevel = 'none' | 'partial' | 'total';
-
-export const ASSISTANCE_LABELS: Record<AssistanceLevel, string> = {
-  none: 'Sin ayuda (autónomo)',
-  partial: 'Parcial',
-  total: 'Total',
-};
-
-export type IncidentType =
-  | 'access_error' | 'network_error' | 'data_entry_error' | 'late_capture'
-  | 'support_requested' | 'withdrawal' | 'privacy_incident' | 'other';
-
-export const INCIDENT_TYPE_LABELS: Record<IncidentType, string> = {
-  access_error: 'Error de acceso',
-  network_error: 'Error de red',
-  data_entry_error: 'Error de captura de datos',
-  late_capture: 'Captura tardía',
-  support_requested: 'Apoyo solicitado',
-  withdrawal: 'Retiro',
-  privacy_incident: 'Incidente de privacidad',
-  other: 'Otro',
-};
-
-export interface ExperimentRecord {
-  id: string;
-  experimentId: 'E1';
-  workshopCode: string;
-  repairId: string;
-  repairFolio: string;
-  journeyNumber: number;
-  isEligible: boolean;
-  eligibilityReason?: string | null;
-  requiredEvents: number;
-  timelyEvents: number;
-  isCompleteAndTimely: boolean;
-  captureAttempted: boolean;
-  captureStartedAt?: string | null;
-  captureCompletedAt?: string | null;
-  additionalMinutes?: number | null;
-  assistanceLevel: AssistanceLevel;
-  assistanceNote?: string | null;
-  pmvVersion: string;
-  incidentId?: string | null;
-  observations?: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ExperimentRecordRequest {
-  repairFolio: string;
-  journeyNumber: number;
-  isEligible: boolean;
-  eligibilityReason?: string;
-  requiredEvents: number;
-  timelyEvents: number;
-  captureAttempted: boolean;
-  captureStartedAt?: string | null;
-  captureCompletedAt?: string | null;
-  additionalMinutes?: number | null;
-  assistanceLevel: AssistanceLevel;
-  assistanceNote?: string;
-  incidentId?: string;
-  observations?: string;
-  pmvVersion?: string;
-}
-
-export interface ExperimentIncident {
-  id: string;
-  experimentId: string;
-  incidentId: string;
-  workshopCode: string;
-  journeyNumber: number;
-  date: string;
-  type: IncidentType;
-  description: string;
-  impact?: string | null;
-  actionTaken?: string | null;
-  resolution?: string | null;
-  createdAt: string;
-}
-
-export interface ExperimentIncidentRequest {
-  workshopCode?: string;
-  journeyNumber: number;
-  date: string;
-  type: IncidentType;
-  description: string;
-  impact?: string;
-  actionTaken?: string;
-  resolution?: string;
-  incidentId?: string;
-}
-
-export type ResultadoInterpretabilidad = 'apoyo exploratorio' | 'no cumple' | 'no interpretable' | 'detención';
-
-export interface WorkshopSummary {
-  workshopCode: string;
-  jornadasRealizadas: number;
-  nElegibles: number;
-  cCompletos: number;
-  aCompletosSinAyuda: number;
-  completitudPorcentaje: number | null;
-  autonomiaPorcentaje: number | 'no definida';
-  tiemposMedidos: number;
-  intentosDeCaptura: number;
-  porcentajeTiemposMedidos: number | null;
-  medianaMinutosAdicionales: number | null;
-  incidentesGraves: number;
-  resultadoInterpretabilidad: ResultadoInterpretabilidad;
-}
-
-export interface ExperimentSummary {
-  experimentId: string;
-  pmvVersion: string;
-  generadoEn: string;
-  umbrales: { completitud: number; autonomia: number; medianaMinutos: number; tiemposMedidos: number };
-  porTaller: WorkshopSummary[];
-  agregado: Omit<WorkshopSummary, 'workshopCode'> & { totalElegibles: number };
 }
 
 export interface TimelineEntry {
@@ -208,7 +85,7 @@ export interface Repair {
   timeline: TimelineEntry[];
   budgetChanges: BudgetChange[];
   publicToken?: string;
-  isDemo?: boolean;
+  publicUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -238,24 +115,20 @@ export interface BudgetChangeRequest {
   authorizationNote?: string;
 }
 
-/** Vista pública de solo lectura (sin notas internas ni datos sensibles). */
+/** Vista pública de solo lectura para el dueño del equipo (sin datos privados). */
 export interface PublicRepair {
   folio: string;
   deviceType: string;
+  deviceModel?: string | null;
   reportedIssue: string;
   diagnosis: string | null;
   status: RepairStatus;
-  initialBudget: number | null;
-  estimatedDate: string | null;
-  timeline: Array<{ status: RepairStatus; createdAt: string }>;
-  budgetChanges: Array<{
-    reason: string;
-    amount: number;
-    authorizationStatus: AuthorizationStatus;
-    createdAt: string;
-  }>;
+  statusLabel?: string;
+  estimatedAmount: number | null;
+  budgetAuthorizationStatus: AuthorizationStatus | null;
   createdAt: string;
   updatedAt: string;
+  timeline: Array<{ status: RepairStatus; label?: string; createdAt: string }>;
 }
 
 export interface HealthStatus {

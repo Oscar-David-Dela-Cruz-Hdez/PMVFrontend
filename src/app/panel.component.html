@@ -1,13 +1,9 @@
 <main>
   <header class="topbar">
     <a class="brand" href="#inicio" aria-label="ReparaYa inicio"><span class="brand-mark">R</span><span>Repara<span>Ya</span></span></a>
-    <div class="workshop"><span class="workshop-label">{{ auth.user()?.role === 'admin' ? 'Equipo investigador' : 'Taller autenticado' }}</span><strong>{{ auth.user()?.workshopCode || auth.user()?.displayName || '—' }}</strong></div>
-    <nav class="topnav" aria-label="Secciones del PMV">
-      <a routerLink="/incidencias" routerLinkActive="active">Incidencias</a>
-      @if (auth.isAdmin()) { <a routerLink="/resumen-e1" routerLinkActive="active">Resumen E1</a> }
-    </nav>
+    <div class="workshop"><span class="workshop-label">Taller autenticado</span><strong>{{ auth.user()?.workshopCode || '—' }}</strong></div>
     <div class="session">
-      <span class="session-name">{{ auth.user()?.displayName || 'Cuenta de demostración' }}</span>
+      <span class="session-name">Panel del reparador</span>
       <button class="secondary-button session-out" type="button" (click)="auth.logout()">Cerrar sesión</button>
     </div>
   </header>
@@ -32,7 +28,6 @@
         <form class="modal-form" (ngSubmit)="saveRepair()">
           <div class="modal-body">
             @if (formError()) { <p class="banner error" role="alert">{{ formError() }}</p> }
-            @if (formSuccess()) { <p class="banner success" role="status">{{ formSuccess() }}</p> }
             <div class="form-section">
               <h3>Datos del equipo</h3>
               <div class="form-grid">
@@ -70,6 +65,32 @@
     </div>
   }
 
+  <!-- Modal: éxito al registrar (enlace público para el cliente) -->
+  @if (createdRepair(); as created) {
+    <div class="modal-backdrop" (click)="closeSuccess()">
+      <section class="modal-card" role="dialog" aria-modal="true" aria-label="Reparación registrada correctamente" (click)="$event.stopPropagation()">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">Listo</p>
+            <h2>Reparación registrada correctamente</h2>
+          </div>
+          <button class="icon-button" type="button" (click)="closeSuccess()" aria-label="Cerrar">✕</button>
+        </header>
+        <div class="modal-body">
+          <p class="success-folio">Folio: <strong>{{ created.folio }}</strong></p>
+          <p>Comparte este enlace con el dueño del equipo:</p>
+          <input class="link-field" type="text" readonly [value]="publicUrl(created)" (click)="$any($event.target).select()" aria-label="Enlace público de seguimiento">
+          @if (copiedLink()) { <p class="banner success" role="status">Enlace copiado al portapapeles.</p> }
+          @if (copyFallback()) { <p class="banner">No se pudo copiar automáticamente. Selecciona el enlace de arriba y cópialo manualmente.</p> }
+        </div>
+        <footer class="modal-actions">
+          <button class="secondary-button" type="button" (click)="copyPublicLink(publicUrl(created), 'success')">Copiar enlace</button>
+          <button class="primary-button" type="button" (click)="openDetailFromSuccess()">Ver detalle</button>
+        </footer>
+      </section>
+    </div>
+  }
+
   <section class="summary" aria-label="Resumen de reparaciones">
     <article><span>Reparaciones activas</span><strong>{{ activeCount() }}</strong><small>Excluye entregadas y canceladas</small></article>
     <article><span>Esperando autorización</span><strong>{{ waitingAuthCount() }}</strong><small>Revisar cambio de presupuesto</small></article>
@@ -77,7 +98,7 @@
   </section>
 
   <section class="repairs-section">
-    <div class="section-heading"><div><p class="eyebrow">Seguimiento</p><h2>Reparaciones recientes</h2></div><label class="search-box"><span>⌕</span><input type="search" [ngModel]="search()" (ngModelChange)="onSearch($event)" placeholder="Buscar folio, equipo o falla"></label></div>
+    <div class="section-heading"><div><p class="eyebrow">Seguimiento</p><h2>Reparaciones recientes</h2></div><div class="heading-actions"><label class="search-box"><span>⌕</span><input type="search" [ngModel]="search()" (ngModelChange)="onSearch($event)" placeholder="Buscar folio, equipo o falla"></label><button class="secondary-button" type="button" (click)="exportCsv()" [disabled]="!repairs().length">Exportar reparaciones (CSV)</button></div></div>
     <div class="filters" aria-label="Filtrar por estado">
       @for (opt of statusOptions; track opt.value) {
         <button type="button" [class.active]="selectedStatus() === opt.value" (click)="setStatus(opt.value)">{{ opt.label }}</button>
@@ -94,7 +115,7 @@
     <div class="table-wrap"><table><thead><tr><th>Folio</th><th>Equipo y falla</th><th>Estado</th><th>Presupuesto</th><th>Última actualización</th><th></th></tr></thead><tbody>
       @for (repair of repairs(); track repair.folio) {
         <tr>
-          <td><strong>{{ repair.folio }}</strong>@if (repair.isDemo) { <span class="demo-badge">dato ficticio</span> }<span>{{ repair.clientAlias || 'Sin alias' }}</span></td>
+          <td><strong>{{ repair.folio }}</strong><span>{{ repair.clientAlias || 'Sin alias' }}</span></td>
           <td><strong>{{ repair.deviceType }}</strong><span>{{ repair.reportedIssue }}</span></td>
           <td><span [class]="statusClass(repair.status)">{{ statusLabel(repair.status) }}</span></td>
           <td>{{ budgetLabel(repair) }}@if (pendingExtra(repair) > 0) { <span class="pending-extra">+{{ formatMoney(pendingExtra(repair)) }} pendiente</span> }</td>
@@ -124,23 +145,31 @@
           <header class="modal-head">
             <div class="detail-title">
               <p class="eyebrow">Detalle de la reparación</p>
-              <h2>{{ r.folio }} @if (r.isDemo) { <span class="demo-badge">dato ficticio</span> }</h2>
+              <h2>{{ r.folio }}</h2>
               <div class="detail-meta">
                 <span class="meta-chip">{{ r.deviceType }}</span>
                 <span class="meta-chip">Cliente: {{ r.clientAlias || 'Sin alias' }}</span>
                 <span [class]="statusClass(r.status)">{{ statusLabel(r.status) }}</span>
               </div>
               <p class="detail-issue">“{{ r.reportedIssue }}”</p>
-              <p class="detail-sub">Enlace público (solo lectura): <code>{{ publicUrl(r) }}</code></p>
             </div>
             <button class="icon-button" type="button" (click)="closeDetail()" aria-label="Cerrar detalle">✕</button>
           </header>
+
+          <section class="public-link-section" aria-label="Seguimiento para el cliente">
+            <h3>Seguimiento para el cliente</h3>
+            <p>Comparte este enlace con el dueño del equipo.</p>
+            <div class="link-row">
+              <input class="link-field" type="text" readonly [value]="publicUrl(r)" (click)="$any($event.target).select()" aria-label="Enlace público de seguimiento">
+              <button class="secondary-button" type="button" (click)="copyPublicLink(publicUrl(r), 'detail')">{{ copiedDetail() ? 'Copiado' : 'Copiar enlace' }}</button>
+            </div>
+            @if (copyFallback()) { <p class="banner">No se pudo copiar automáticamente. Selecciona el enlace y cópialo manualmente.</p> }
+          </section>
 
           <nav class="modal-tabs" aria-label="Secciones del detalle">
             <button type="button" [class.active]="detailTab() === 'history'" (click)="setDetailTab('history')">Historial</button>
             <button type="button" [class.active]="detailTab() === 'edit'" (click)="setDetailTab('edit')">Actualizar</button>
             <button type="button" [class.active]="detailTab() === 'add'" (click)="setDetailTab('add')">Falla adicional</button>
-            <button type="button" [class.active]="detailTab() === 'e1'" (click)="setDetailTab('e1')">Registro E1</button>
           </nav>
 
           <div class="modal-body">
@@ -218,62 +247,11 @@
               </form>
             }
 
-            @if (detailTab() === 'e1') {
-              <form class="card mini-form edit-card" (ngSubmit)="saveExperimentRecord()">
-                <h3>Registro E1</h3>
-                @if (expLoading()) { <p class="empty">Cargando registro E1…</p> }
-                @if (expError()) { <p class="banner error" role="alert">{{ expError() }}</p> }
-                @if (expSuccess()) { <p class="banner success" role="status">{{ expSuccess() }}</p> }
-                @if (expRecord()) { <p class="exp-existing">Ya existe un registro E1 para esta reparación; al guardar se actualiza (PATCH).</p> }
-                <div class="form-grid">
-                  <label>Jornada (1–7) <span class="req">*</span><input type="number" name="expJourney" min="1" max="7" [(ngModel)]="expForm.journeyNumber"></label>
-                  <label>¿Elegible? <span class="req">*</span>
-                    <select name="expEligible" [(ngModel)]="expForm.isEligible">
-                      <option [ngValue]="true">Sí</option>
-                      <option [ngValue]="false">No</option>
-                    </select>
-                  </label>
-                </div>
-                @if (!expForm.isEligible) {
-                  <label>Motivo de exclusión <span class="req">*</span><input type="text" name="expReason" [(ngModel)]="expForm.eligibilityReason" placeholder="Ej. reparación fuera del alcance del experimento"></label>
-                }
-                <div class="form-grid">
-                  <label>Eventos exigibles <span class="req">*</span><input type="number" name="expReq" min="0" [(ngModel)]="expForm.requiredEvents"></label>
-                  <label>Eventos oportunos <span class="req">*</span><input type="number" name="expTimely" min="0" [(ngModel)]="expForm.timelyEvents"></label>
-                </div>
-                <label>¿Se intentó la captura? <span class="req">*</span>
-                  <select name="expAttempt" [(ngModel)]="expForm.captureAttempted">
-                    <option [ngValue]="true">Sí</option>
-                    <option [ngValue]="false">No (registro manual de caso no capturado)</option>
-                  </select>
-                </label>
-                @if (expForm.captureAttempted) {
-                  <div class="form-grid">
-                    <label>Inicio de captura<input type="datetime-local" name="expStart" [(ngModel)]="expForm.captureStartedAt"></label>
-                    <label>Fin de captura<input type="datetime-local" name="expEnd" [(ngModel)]="expForm.captureCompletedAt"></label>
-                  </div>
-                  <label>Minutos adicionales (medidos)<input type="number" name="expMinutes" min="0" step="0.01" [(ngModel)]="expForm.additionalMinutes" placeholder="Vacío si no se midió (nunca 0)"></label>
-                }
-                <div class="form-grid">
-                  <label>Nivel de ayuda <span class="req">*</span>
-                    <select name="expAssist" [(ngModel)]="expForm.assistanceLevel">
-                      <option value="none">Sin ayuda (autónomo)</option>
-                      <option value="partial">Parcial</option>
-                      <option value="total">Total</option>
-                    </select>
-                  </label>
-                  <label>ID de incidencia (opcional)<input type="text" name="expIncident" [(ngModel)]="expForm.incidentId" placeholder="Ej. INC-001"></label>
-                </div>
-                <label>Nota de ayuda<textarea name="expAssistNote" rows="2" [(ngModel)]="expForm.assistanceNote"></textarea></label>
-                <label>Observaciones anonimizadas<textarea name="expObs" rows="3" [(ngModel)]="expForm.observations" placeholder="Sin IMEI, teléfonos, contraseñas, nombres completos ni contenido del dispositivo"></textarea></label>
-                <button class="primary-button" type="submit" [disabled]="expSaving()">{{ expSaving() ? 'Guardando…' : (expRecord() ? 'Actualizar registro E1' : 'Guardar registro E1') }}</button>
-              </form>
-            }
           </div>
         }
       </section>
     </div>
   }
 
-  <footer>PMV académico de ReparaYa · Datos ficticios de demostración · Backend: {{ apiUrl }}</footer>
+  <footer>ReparaYa · Panel del reparador</footer>
 </main>

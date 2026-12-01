@@ -4,4 +4,5 @@
 export const environment = {
   production: true,
   apiUrl: 'https://pmvbackend.onrender.com/api',
+  frontendUrl: 'https://pmv-frontend.vercel.app',
 };

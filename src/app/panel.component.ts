@@ -1,27 +1,23 @@
 import { Component, HostListener, OnInit, PLATFORM_ID, computed, inject, signal } from '@angular/core';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink, RouterLinkActive } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 import { AuthService } from './auth.service';
 import { RepairsService } from './repairs.service';
-import { ExperimentService } from './experiment.service';
+import { environment } from '../environments/environment';
 import {
-  ASSISTANCE_LABELS,
   AUTH_LABELS,
-  AssistanceLevel,
   AuthorizationStatus,
   BudgetChange,
-  ExperimentRecord,
   REPAIR_STATUSES,
   Repair,
   RepairStatus,
   STATUS_LABELS,
 } from './repair.model';
 
-type DetailTab = 'history' | 'edit' | 'add' | 'e1';
+type DetailTab = 'history' | 'edit' | 'add';
 
 interface RepairFormModel {
   folio: string;
@@ -48,25 +44,9 @@ interface BudgetFormModel {
   authorizationNote: string;
 }
 
-interface ExperimentFormModel {
-  journeyNumber: number | null;
-  isEligible: boolean;
-  eligibilityReason: string;
-  requiredEvents: number | null;
-  timelyEvents: number | null;
-  captureAttempted: boolean;
-  captureStartedAt: string;
-  captureCompletedAt: string;
-  additionalMinutes: number | null;
-  assistanceLevel: AssistanceLevel;
-  assistanceNote: string;
-  incidentId: string;
-  observations: string;
-}
-
-/** Panel del reparador: lista, formulario de alta y detalle con registro E1. */
+/** Panel del reparador: lista, formulario de alta y detalle de reparaciones. */
 @Component({
-  imports: [FormsModule, DatePipe, RouterLink, RouterLinkActive],
+  imports: [FormsModule, DatePipe],
   selector: 'app-panel',
   styleUrl: './app.css',
   templateUrl: './panel.component.html',
@@ -74,14 +54,11 @@ interface ExperimentFormModel {
 export class PanelComponent implements OnInit {
   protected readonly auth = inject(AuthService);
   private readonly api = inject(RepairsService);
-  private readonly exp = inject(ExperimentService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
-  protected readonly apiUrl = this.api.apiUrl;
 
   protected readonly repairStatuses = REPAIR_STATUSES;
   protected readonly statusLabel = (s: RepairStatus) => STATUS_LABELS[s];
   protected readonly authLabel = (s: AuthorizationStatus) => AUTH_LABELS[s];
-  protected readonly assistanceLabel = (s: AssistanceLevel) => ASSISTANCE_LABELS[s];
 
   // Lista
   protected readonly repairs = signal<Repair[]>([]);
@@ -110,8 +87,14 @@ export class PanelComponent implements OnInit {
   protected readonly showForm = signal(false);
   protected readonly formSaving = signal(false);
   protected readonly formError = signal<string | null>(null);
-  protected readonly formSuccess = signal<string | null>(null);
   protected form: RepairFormModel = this.emptyForm();
+
+  // Modal de éxito al registrar (muestra el enlace público para copiar)
+  protected readonly createdRepair = signal<Repair | null>(null);
+  protected readonly copiedLink = signal(false);
+  protected readonly copiedDetail = signal(false);
+  protected readonly copyFallback = signal(false);
+  private copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Detalle
   protected readonly detailFolio = signal<string | null>(null);
@@ -127,14 +110,6 @@ export class PanelComponent implements OnInit {
   protected readonly budgetError = signal<string | null>(null);
   protected readonly budgetSuccess = signal<string | null>(null);
   protected budgetForm: BudgetFormModel = this.emptyBudgetForm();
-
-  // Registro E1 dentro del detalle
-  protected readonly expRecord = signal<ExperimentRecord | null>(null);
-  protected readonly expLoading = signal(false);
-  protected readonly expSaving = signal(false);
-  protected readonly expError = signal<string | null>(null);
-  protected readonly expSuccess = signal<string | null>(null);
-  protected expForm: ExperimentFormModel = this.emptyExperimentForm();
 
   ngOnInit(): void {
     // En SSR no se llama a la API; solo en el navegador.
@@ -170,12 +145,57 @@ export class PanelComponent implements OnInit {
     void this.loadRepairs();
   }
 
+  // ------------------------------------------------------- exportación CSV
+
+  /** Descarga las reparaciones visibles (ya filtradas por búsqueda/estado) en CSV. */
+  protected exportCsv(): void {
+    if (!this.isBrowser) return;
+    const escape = (value: string): string => `"${value.replace(/"/g, '""')}"`;
+    const header = [
+      'Folio',
+      'Equipo',
+      'Marca_y_modelo',
+      'Falla_reportada',
+      'Diagnostico',
+      'Estado',
+      'Presupuesto',
+      'Autorizacion_de_presupuesto',
+      'Fecha_de_registro',
+      'Ultima_actualizacion',
+    ];
+    const rows = this.repairs().map((r) => {
+      const changes = r.budgetChanges ?? [];
+      const lastChange = changes.length ? changes[changes.length - 1] : null;
+      return [
+        r.folio,
+        r.deviceType,
+        r.deviceType,
+        r.reportedIssue,
+        r.diagnosis ?? '',
+        STATUS_LABELS[r.status],
+        r.initialBudget !== null && r.initialBudget !== undefined ? String(r.initialBudget) : '',
+        lastChange ? AUTH_LABELS[lastChange.authorizationStatus] : '',
+        r.createdAt,
+        r.updatedAt,
+      ];
+    });
+    const csv = '﻿' + [header, ...rows].map((cols) => cols.map(escape).join(',')).join('\r\n');
+    const code = this.auth.user()?.workshopCode ?? 'taller';
+    const fecha = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `reparaciones_${code}_${fecha}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   // ------------------------------------------------------------- formulario
 
   protected openForm(): void {
     this.form = this.emptyForm();
     this.formError.set(null);
-    this.formSuccess.set(null);
     this.showForm.set(true);
   }
 
@@ -183,9 +203,40 @@ export class PanelComponent implements OnInit {
     this.showForm.set(false);
   }
 
+  protected closeSuccess(): void {
+    this.createdRepair.set(null);
+    this.copiedLink.set(false);
+    this.copyFallback.set(false);
+  }
+
+  protected openDetailFromSuccess(): void {
+    const created = this.createdRepair();
+    this.closeSuccess();
+    if (created) void this.openDetail(created.folio);
+  }
+
+  /** Copia el enlace público; si el portapapeles falla, se muestra el campo de solo lectura. */
+  protected async copyPublicLink(url: string, target: 'success' | 'detail'): Promise<void> {
+    if (!this.isBrowser || !url) return;
+    try {
+      if (!navigator.clipboard) throw new Error('portapapeles no disponible');
+      await navigator.clipboard.writeText(url);
+      this.copyFallback.set(false);
+      (target === 'detail' ? this.copiedDetail : this.copiedLink).set(true);
+      if (this.copyTimer) clearTimeout(this.copyTimer);
+      this.copyTimer = setTimeout(() => {
+        this.copiedLink.set(false);
+        this.copiedDetail.set(false);
+      }, 2500);
+    } catch {
+      this.copyFallback.set(true);
+      this.copiedLink.set(false);
+      this.copiedDetail.set(false);
+    }
+  }
+
   async saveRepair(): Promise<void> {
     this.formError.set(null);
-    this.formSuccess.set(null);
     const f = this.form;
     if (!f.folio.trim() || !f.deviceType.trim() || !f.reportedIssue.trim() || !f.status) {
       this.formError.set('Completa los campos obligatorios: folio, equipo, falla reportada y estado.');
@@ -204,7 +255,9 @@ export class PanelComponent implements OnInit {
         ...(f.estimatedDate ? { estimatedDate: f.estimatedDate } : {}),
       };
       const created = await firstValueFrom(this.api.createRepair(payload));
-      this.formSuccess.set(`Reparación ${created.folio} creada correctamente.`);
+      this.createdRepair.set(created);
+      this.copiedLink.set(false);
+      this.copyFallback.set(false);
       this.showForm.set(false);
       await this.loadRepairs();
     } catch (error) {
@@ -225,9 +278,6 @@ export class PanelComponent implements OnInit {
     this.detail.set(null);
     this.detailError.set(null);
     this.detailTab.set('history');
-    this.expRecord.set(null);
-    this.expError.set(null);
-    this.expSuccess.set(null);
     this.detailLoading.set(true);
     try {
       const repair = await firstValueFrom(this.api.getRepair(folio));
@@ -238,7 +288,6 @@ export class PanelComponent implements OnInit {
         initialBudget: repair.initialBudget ?? null,
         estimatedDate: repair.estimatedDate ? repair.estimatedDate.slice(0, 10) : '',
       };
-      await this.loadExperimentRecord(folio);
     } catch (error) {
       this.detailError.set(this.toMessage(error, 'No se pudo cargar el detalle.'));
     } finally {
@@ -253,7 +302,8 @@ export class PanelComponent implements OnInit {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
-    if (this.showForm()) this.closeForm();
+    if (this.createdRepair()) this.closeSuccess();
+    else if (this.showForm()) this.closeForm();
     else if (this.detailFolio()) this.closeDetail();
   }
 
@@ -322,92 +372,6 @@ export class PanelComponent implements OnInit {
     }
   }
 
-  // ------------------------------------------------------------- registro E1
-
-  private async loadExperimentRecord(folio: string): Promise<void> {
-    this.expLoading.set(true);
-    this.expError.set(null);
-    try {
-      const records = await firstValueFrom(this.exp.getRecords({ repairFolio: folio }));
-      const record = records[0] ?? null;
-      this.expRecord.set(record);
-      this.expForm = record ? this.formFromRecord(record) : this.emptyExperimentForm();
-    } catch (error) {
-      // Si el rol no puede consultar E1, el formulario queda en modo "nuevo".
-      this.expError.set(this.toMessage(error, 'No se pudo cargar el registro E1.'));
-      this.expForm = this.emptyExperimentForm();
-    } finally {
-      this.expLoading.set(false);
-    }
-  }
-
-  async saveExperimentRecord(): Promise<void> {
-    const folio = this.detailFolio();
-    if (!folio) return;
-    this.expError.set(null);
-    this.expSuccess.set(null);
-    const f = this.expForm;
-
-    if (!f.journeyNumber || !Number.isInteger(Number(f.journeyNumber)) || Number(f.journeyNumber) < 1 || Number(f.journeyNumber) > 7) {
-      this.expError.set('La jornada debe ser un entero de 1 a 7.');
-      return;
-    }
-    if (f.isEligible === false && !f.eligibilityReason.trim()) {
-      this.expError.set('Indica el motivo cuando la reparación no es elegible.');
-      return;
-    }
-    if (f.requiredEvents === null || f.timelyEvents === null || Number(f.requiredEvents) < 0 || Number(f.timelyEvents) < 0) {
-      this.expError.set('Indica eventos exigibles y oportunos (números mayores o iguales a 0).');
-      return;
-    }
-    if (Number(f.timelyEvents) > Number(f.requiredEvents)) {
-      this.expError.set('Los eventos oportunos no pueden ser más que los exigibles.');
-      return;
-    }
-    if (f.captureAttempted && f.additionalMinutes !== null && f.additionalMinutes !== undefined && Number(f.additionalMinutes) < 0) {
-      this.expError.set('Los minutos adicionales no pueden ser negativos (déjalo vacío si no se midió).');
-      return;
-    }
-
-    this.expSaving.set(true);
-    try {
-      const toIso = (value: string) => (value ? new Date(value).toISOString() : null);
-      const payload = {
-        repairFolio: folio,
-        journeyNumber: Number(f.journeyNumber),
-        isEligible: f.isEligible,
-        ...(!f.isEligible && f.eligibilityReason.trim() ? { eligibilityReason: f.eligibilityReason.trim() } : {}),
-        requiredEvents: Number(f.requiredEvents),
-        timelyEvents: Number(f.timelyEvents),
-        captureAttempted: f.captureAttempted,
-        ...(f.captureAttempted
-          ? {
-              captureStartedAt: toIso(f.captureStartedAt),
-              captureCompletedAt: toIso(f.captureCompletedAt),
-              ...(f.additionalMinutes !== null && f.additionalMinutes !== undefined && f.additionalMinutes !== ('' as unknown as number)
-                ? { additionalMinutes: Number(f.additionalMinutes) }
-                : {}),
-            }
-          : {}),
-        assistanceLevel: f.assistanceLevel,
-        ...(f.assistanceNote.trim() ? { assistanceNote: f.assistanceNote.trim() } : {}),
-        ...(f.incidentId.trim() ? { incidentId: f.incidentId.trim() } : {}),
-        ...(f.observations.trim() ? { observations: f.observations.trim() } : {}),
-      };
-      const existing = this.expRecord();
-      const saved = existing
-        ? await firstValueFrom(this.exp.updateRecord(existing.id, payload))
-        : await firstValueFrom(this.exp.createRecord(payload));
-      this.expRecord.set(saved);
-      this.expForm = this.formFromRecord(saved);
-      this.expSuccess.set(existing ? 'Registro E1 actualizado.' : 'Registro E1 guardado.');
-    } catch (error) {
-      this.expError.set(this.toMessage(error, 'No se pudo guardar el registro E1.'));
-    } finally {
-      this.expSaving.set(false);
-    }
-  }
-
   // ---------------------------------------------------------------- helpers
 
   protected budgetLabel(repair: Repair): string {
@@ -431,7 +395,8 @@ export class PanelComponent implements OnInit {
   }
 
   protected publicUrl(repair: Repair): string {
-    return repair.publicToken ? `/seguimiento/${repair.publicToken}` : '';
+    if (repair.publicUrl) return repair.publicUrl;
+    return repair.publicToken ? `${environment.frontendUrl}/seguimiento/${repair.publicToken}` : '';
   }
 
   protected statusClass(status: RepairStatus): string {
@@ -459,43 +424,6 @@ export class PanelComponent implements OnInit {
 
   private emptyBudgetForm(): BudgetFormModel {
     return { reason: '', amount: null, authorizationStatus: 'pending', authorizationNote: '' };
-  }
-
-  private emptyExperimentForm(): ExperimentFormModel {
-    return {
-      journeyNumber: null,
-      isEligible: true,
-      eligibilityReason: '',
-      requiredEvents: null,
-      timelyEvents: null,
-      captureAttempted: true,
-      captureStartedAt: '',
-      captureCompletedAt: '',
-      additionalMinutes: null,
-      assistanceLevel: 'none',
-      assistanceNote: '',
-      incidentId: '',
-      observations: '',
-    };
-  }
-
-  private formFromRecord(r: ExperimentRecord): ExperimentFormModel {
-    const toLocal = (iso?: string | null) => (iso ? iso.slice(0, 16) : '');
-    return {
-      journeyNumber: r.journeyNumber,
-      isEligible: r.isEligible,
-      eligibilityReason: r.eligibilityReason ?? '',
-      requiredEvents: r.requiredEvents,
-      timelyEvents: r.timelyEvents,
-      captureAttempted: r.captureAttempted,
-      captureStartedAt: toLocal(r.captureStartedAt),
-      captureCompletedAt: toLocal(r.captureCompletedAt),
-      additionalMinutes: r.additionalMinutes ?? null,
-      assistanceLevel: r.assistanceLevel,
-      assistanceNote: r.assistanceNote ?? '',
-      incidentId: r.incidentId ?? '',
-      observations: r.observations ?? '',
-    };
   }
 
   private toMessage(error: unknown, fallback: string): string {
