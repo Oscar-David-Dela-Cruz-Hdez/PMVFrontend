@@ -6,7 +6,7 @@ Aplicación Angular del PMV de ReparaYa: panel del reparador con login de demost
 
 - Angular 22 (standalone, zoneless, SSR), Tailwind 4, TypeScript 6.
 - Node.js 20.12+ / npm.
-- Backend corriendo (ver `../../Backend/README.md`); la URL está en `src/environments/environment.ts` (`apiUrl`, p. ej. `http://localhost:4000/api`).
+- Backend en producción (Render); la URL está en `src/environments/environment.ts` (`apiUrl`: `https://pmvbackend.onrender.com/api`, `frontendUrl`: `https://pmv-frontend.vercel.app`). No se usa localhost.
 
 ## Instalación y arranque
 

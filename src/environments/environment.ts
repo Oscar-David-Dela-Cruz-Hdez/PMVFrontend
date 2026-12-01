@@ -1,7 +1,8 @@
-// URL del backend (puerto tomado de Backend/.env). No expongas credenciales aquí.
+// URLs de producción (no se usa localhost): backend en Render, frontend en Vercel.
+// No expongas credenciales aquí.
 export const environment = {
   production: false,
-  apiUrl: 'http://localhost:4000/api',
+  apiUrl: 'https://pmvbackend.onrender.com/api',
   // Base del propio frontend para construir enlaces públicos de seguimiento.
-  frontendUrl: 'http://localhost:4200',
+  frontendUrl: 'https://pmv-frontend.vercel.app',
 };

@@ -13,7 +13,7 @@ import {
 
 /**
  * Centraliza todas las llamadas HTTP al backend de ReparaYa.
- * El backend vive en environment.apiUrl (p. ej. http://localhost:4000/api).
+ * El backend vive en environment.apiUrl (p. ej. https://pmvbackend.onrender.com/api).
  */
 @Injectable({ providedIn: 'root' })
 export class RepairsService {
